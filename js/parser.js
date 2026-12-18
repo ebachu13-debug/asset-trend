@@ -3,7 +3,7 @@
 
 const TESS_BASE = new URL('../vendor/tesseract/', import.meta.url).href;
 
-// 보고서 페이지 이미지 기준 상대 좌표 [x0, y0, x1, y1]
+// 기준 보고서(1786×2526) 대비 비율 좌표 [x0, y0, x1, y1] — 실제 위치는 머리글 기준점으로 보정
 export const REGIONS = {
   totalEval:  [0.065, 0.190, 0.445, 0.236], // 총 자산 평가금 (큰 숫자)
   safe:       [0.062, 0.307, 0.262, 0.339], // 안전자산
@@ -47,13 +47,13 @@ function loadScript(src) {
 
 // ---------- PDF에서 페이지 이미지 얻기 ----------
 
-// 보고서 PDF는 페이지 전체가 JPEG 한 장(DCTDecode)으로 들어 있으므로 바이트에서 바로 꺼낸다.
-function extractJpeg(bytes) {
-  let best = null;
+// 보고서 PDF는 페이지 전체가 JPEG(DCTDecode)로 들어 있으므로 바이트에서 바로 꺼낸다.
+// 여러 쪽일 수 있으므로 파일에 나오는 순서대로 모두 돌려준다.
+function extractJpegs(bytes) {
+  const found = [];
   const n = bytes.length;
   for (let i = 0; i < n - 3; i++) {
     if (bytes[i] === 0xff && bytes[i + 1] === 0xd8 && bytes[i + 2] === 0xff) {
-      // 다음 "endstream" 직전의 FFD9 를 찾는다
       let end = -1;
       for (let j = i + 3; j < n - 8; j++) {
         if (bytes[j] === 0x65 && bytes[j + 1] === 0x6e && bytes[j + 2] === 0x64 && bytes[j + 3] === 0x73 &&
@@ -64,11 +64,11 @@ function extractJpeg(bytes) {
       if (end < 0) end = n;
       let k = end;
       while (k > i && !(bytes[k - 2] === 0xff && bytes[k - 1] === 0xd9)) k--;
-      if (k > i && (!best || k - i > best[1] - best[0])) best = [i, k];
+      if (k > i) found.push(bytes.subarray(i, k));
       i = end;
     }
   }
-  return best ? bytes.subarray(best[0], best[1]) : null;
+  return found;
 }
 
 async function loadImage(blob) {
@@ -101,25 +101,88 @@ async function renderWithPdfJs(buffer) {
 
 async function pageImage(file) {
   const buffer = await file.arrayBuffer();
-  const jpeg = extractJpeg(new Uint8Array(buffer));
-  if (jpeg) {
-    try { return await loadImage(new Blob([jpeg], { type: 'image/jpeg' })); } catch (_) { /* fallthrough */ }
+  const jpegs = extractJpegs(new Uint8Array(buffer));
+  for (const j of jpegs) {
+    if (j.length < 20000) continue; // 아이콘 등 작은 이미지는 건너뜀
+    try {
+      const img = await loadImage(new Blob([j], { type: 'image/jpeg' }));
+      const anchor = findAnchor(img);
+      if (anchor) return { img, anchor };
+      if (img.close) img.close();
+    } catch (_) { /* 다음 이미지 */ }
   }
-  return renderWithPdfJs(buffer);
+  const canvas = await renderWithPdfJs(buffer);
+  return { img: canvas, anchor: findAnchor(canvas) || defaultAnchor(canvas) };
+}
+
+// ---------- 레이아웃 기준점 찾기 ----------
+// 기준 보고서(1786px 폭)에서 상단 남색 머리글은 x 0~1785, y 13~335.
+// 머리글 위치·폭을 찾아 배율을 구하면 페이지가 길어지거나(기관 수 증가),
+// 축소되어 가운데 놓이거나, 해상도가 달라도 같은 숫자 위치를 찾을 수 있다.
+const REF = { W: 1786, H: 2526, hx0: 0, hy0: 13, hw: 1786, hh: 323 };
+const isNavy = (r, g, b) => r < 70 && g < 80 && b < 110 && b > r + 15 && b > 35;
+
+function findAnchor(img) {
+  const W = img.width, H = img.height;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const scanH = Math.min(H, Math.round(H * 0.5));
+  const col = ctx.getImageData(Math.floor(W / 2), 0, 1, scanH).data;
+  let y0 = -1, y1 = -1;
+  for (let y = 0; y < scanH; y++) {
+    const nv = isNavy(col[y * 4], col[y * 4 + 1], col[y * 4 + 2]);
+    if (nv && y0 < 0) y0 = y;
+    if (y0 >= 0) {
+      if (nv) y1 = y;
+      else if (y - y1 > 6) break; // 머리글 끝 (글자 사이 잡음 허용)
+    }
+  }
+  if (y0 < 0 || y1 - y0 < W * 0.08) return null;
+  const midY = Math.round(y0 + (y1 - y0) * 0.92); // 글자가 없는 머리글 하단부
+  const row = ctx.getImageData(0, midY, W, 1).data;
+  let x0 = -1, x1 = -1;
+  for (let x = 0; x < W; x++) {
+    if (isNavy(row[x * 4], row[x * 4 + 1], row[x * 4 + 2])) { if (x0 < 0) x0 = x; x1 = x; }
+  }
+  if (x0 < 0 || x1 - x0 < W * 0.5) return null;
+  const s = (x1 - x0 + 1) / REF.hw;
+  const hRatio = (y1 - y0 + 1) / (REF.hh * s);
+  if (hRatio < 0.8 || hRatio > 1.25) return null; // 보고서 머리글 모양이 아님
+  return { x0, y0, s };
+}
+
+function defaultAnchor(img) {
+  const s = img.width / REF.W;
+  return { x0: 0, y0: REF.hy0 * s, s };
+}
+
+// 기준 비율 좌표 → 실제 이미지 픽셀 좌표
+function toPixels(rect, anchor) {
+  const [a, b, c, d] = rect;
+  const { x0, y0, s } = anchor;
+  const X = (r) => x0 + (r * REF.W - REF.hx0) * s;
+  const Y = (r) => y0 + (r * REF.H - REF.hy0) * s;
+  return [X(a), Y(b), X(c), Y(d)];
 }
 
 // ---------- OCR ----------
 
-function cropCanvas(img, rect, invertIfDark) {
-  const W = img.width, H = img.height;
-  const [x0, y0, x1, y1] = rect;
-  const sx = Math.round(x0 * W), sy = Math.round(y0 * H);
-  const sw = Math.round((x1 - x0) * W), sh = Math.round((y1 - y0) * H);
+function cropCanvas(img, rect, anchor, invertIfDark) {
+  const [x0, y0, x1, y1] = toPixels(rect, anchor);
+  // 글자가 작으면(축소된 보고서) 확대해서 인식률 유지
+  const up = Math.max(1, Math.min(3, 1 / anchor.s));
+  const sx = Math.round(x0), sy = Math.round(y0);
+  const sw = Math.round(x1 - x0), sh = Math.round(y1 - y0);
   const pad = 20;
   const c = document.createElement('canvas');
-  c.width = sw + pad * 2; c.height = sh + pad * 2;
+  const dw = Math.round(sw * up), dh = Math.round(sh * up);
+  c.width = dw + pad * 2; c.height = dh + pad * 2;
   const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(img, sx, sy, sw, sh, pad, pad, sw, sh);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, sw, sh, pad, pad, dw, dh);
   const d = ctx.getImageData(0, 0, c.width, c.height);
   const px = d.data;
   let sum = 0;
@@ -137,7 +200,39 @@ function cropCanvas(img, rect, invertIfDark) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, c.width, pad); ctx.fillRect(0, c.height - pad, c.width, pad);
   ctx.fillRect(0, 0, pad, c.height); ctx.fillRect(c.width - pad, 0, pad, c.height);
-  return c;
+  return trimToMainLine(c);
+}
+
+// 잘라낸 영역 안의 가장 큰 글자 줄(=숫자)만 남긴다. 위아래 라벨 조각 제거.
+function trimToMainLine(c) {
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const { width: w, height: h } = c;
+  const px = ctx.getImageData(0, 0, w, h).data;
+  const ink = new Array(h).fill(0);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4] === 0) ink[y]++;
+  const runs = [];
+  let s = -1;
+  for (let y = 0; y <= h; y++) {
+    const on = y < h && ink[y] > 0;
+    if (on && s < 0) s = y;
+    if (!on && s >= 0) { runs.push([s, y]); s = -1; }
+  }
+  if (!runs.length) return c;
+  // 줄 사이 1~2px 끊김은 같은 줄로 합침
+  const merged = [runs[0].slice()];
+  for (const r of runs.slice(1)) {
+    const last = merged[merged.length - 1];
+    if (r[0] - last[1] <= 2) last[1] = r[1]; else merged.push(r.slice());
+  }
+  const [y0, y1] = merged.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+  if (y1 - y0 < 8) return c;
+  const m = Math.max(10, Math.round((y1 - y0) * 0.35));
+  const out = document.createElement('canvas');
+  out.width = w; out.height = (y1 - y0) + m * 2;
+  const o = out.getContext('2d');
+  o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
+  o.drawImage(c, 0, y0, w, y1 - y0, 0, m, w, y1 - y0);
+  return out;
 }
 
 function parseAmount(text) {
@@ -169,16 +264,16 @@ function validDate(y, m, d) {
  * @returns {Promise<{date, totalPrin, totalEval, safe, riskPrin, riskEval, verified, issues}>}
  */
 export async function parseReport(file) {
-  const img = await pageImage(file);
+  const { img, anchor } = await pageImage(file);
   const worker = await getWorker();
   const out = {};
   for (const key of ['totalEval', 'safe', 'riskPrin', 'riskEval', 'totalPrin']) {
-    const { data } = await worker.recognize(cropCanvas(img, REGIONS[key], false));
+    const { data } = await worker.recognize(cropCanvas(img, REGIONS[key], anchor, false));
     out[key] = parseAmount(data.text);
   }
   let date = dateFromName(file.name);
   if (!date) {
-    const { data } = await worker.recognize(cropCanvas(img, REGIONS.date, true));
+    const { data } = await worker.recognize(cropCanvas(img, REGIONS.date, anchor, true));
     const m = data.text.replace(/\s+/g, '').match(/(20\d{2})[.,-](\d{1,2})[.,-](\d{1,2})/);
     if (m) date = validDate(m[1], m[2], m[3]);
   }

@@ -1,5 +1,5 @@
 // 오프라인 사용을 위한 서비스 워커 (앱 파일만 캐시, 사용자 데이터는 캐시하지 않음)
-const CACHE = 'asset-trend-v1';
+const CACHE = 'asset-trend-v2';
 const CORE = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/parser.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
