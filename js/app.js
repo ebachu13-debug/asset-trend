@@ -1,4 +1,4 @@
-import { parseReport, terminateOcr } from './parser.js';
+import { parseWorkbook } from './xlsx.js';
 
 const STORE_KEY = 'asset-trend:v1';
 const $ = (s) => document.querySelector(s);
@@ -38,11 +38,12 @@ const fmtDate = (iso) => iso.replace(/-/g, '. ');
 const shortDate = (iso) => `${iso.slice(2, 4)}.${iso.slice(5, 7)}.${iso.slice(8, 10)}`;
 
 // ---------- 파일 선택 ----------
-function pdfFiles(list) {
-  return [...list].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+function xlsxFiles(list) {
+  // 엑셀이 열려 있을 때 생기는 임시 파일(~$...)은 제외
+  return [...list].filter((f) => /\.xlsx$/i.test(f.name) && !f.name.startsWith('~$'));
 }
-$('#folderInput').addEventListener('change', (e) => handleFiles(pdfFiles(e.target.files), e.target));
-$('#fileInput').addEventListener('change', (e) => handleFiles(pdfFiles(e.target.files), e.target));
+$('#folderInput').addEventListener('change', (e) => handleFiles(xlsxFiles(e.target.files), e.target));
+$('#fileInput').addEventListener('change', (e) => handleFiles(xlsxFiles(e.target.files), e.target));
 
 // 폴더 선택 미지원 기기(iOS 등)는 버튼 숨김
 (function detectDirSupport() {
@@ -56,7 +57,7 @@ async function handleFiles(files, input) {
   if (busy) return;
   const msgs = $('#msgs');
   msgs.innerHTML = '';
-  if (!files.length) { addMsg('PDF 파일이 없습니다.', 'warn'); return; }
+  if (!files.length) { addMsg('엑셀(.xlsx) 파일이 없습니다.', 'warn'); return; }
   busy = true;
   const prog = $('#progress');
   prog.hidden = false;
@@ -64,21 +65,17 @@ async function handleFiles(files, input) {
   let ok = 0, warn = 0, fail = 0;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    setProgress(i, files.length, `${i + 1}/${files.length} 분석 중… ${i === 0 ? '(처음엔 OCR 엔진을 불러오느라 조금 걸립니다)' : ''}`);
+    setProgress(i, files.length, `${i + 1}/${files.length} 읽는 중…`);
     try {
-      const r = await parseReport(f);
-      if (!r.date || !Number.isFinite(r.totalPrin) || !Number.isFinite(r.totalEval)) {
-        fail++; addMsg(`${f.name}: 읽지 못했습니다 (${r.issues.join(', ') || '형식 불일치'})`, 'warn');
-        continue;
-      }
+      const r = await parseWorkbook(f);
       upsert({
         date: r.date, totalPrin: r.totalPrin, totalEval: r.totalEval,
         safe: r.safe, riskPrin: r.riskPrin, riskEval: r.riskEval,
-        verified: r.verified,
+        verified: true,
       });
-      if (r.verified) ok++; else { warn++; addMsg(`${fmtDate(r.date)}: ${r.issues.join(', ')}`, 'warn'); }
+      if (r.issues.length) { warn++; addMsg(`${f.name}: ${r.issues.join(', ')}`, 'warn'); } else ok++;
     } catch (err) {
-      fail++; addMsg(`${f.name}: 오류 — ${err.message || err}`, 'warn');
+      fail++; addMsg(`${f.name}: ${err.message || err}`, 'warn');
     }
     render();
   }
@@ -86,7 +83,6 @@ async function handleFiles(files, input) {
   addMsg(`${files.length}개 파일 처리 완료`, 'ok');
   busy = false;
   input.value = '';
-  terminateOcr();
 }
 function setProgress(i, n, text) {
   $('#progressBar').style.width = `${Math.round((i / n) * 100)}%`;
@@ -132,7 +128,7 @@ function renderTiles() {
       <div class="value">${value}</div>
       <div class="delta">${delta}</div>
     </div>`;
-  const deltaLine = (v) => v == null ? '이전 보고서 없음'
+  const deltaLine = (v) => v == null ? '이전 데이터 없음'
     : `<span class="${cls(v)}">${arrow(v)} ${signed(v)}</span> 직전 대비`;
   const since = (k) => rows.length > 1
     ? `<br>처음 대비 <span class="${cls(last[k] - first[k])}">${compact(last[k] - first[k])}</span>` : '';
@@ -140,7 +136,7 @@ function renderTiles() {
     tile('총 자산 원금', won(last.totalPrin), deltaLine(d('totalPrin')) + since('totalPrin'), 's1') +
     tile('총 자산 평가금', won(last.totalEval), deltaLine(d('totalEval')) + since('totalEval'), 's2') +
     tile('수익금', `<span class="${cls(gain)}">${signed(gain)}원</span>`, `수익률 <span class="${cls(rate)}">${pct(rate)}</span>`) +
-    tile('기준일', fmtDate(last.date), `보고서 ${rows.length}개 · ${fmtDate(first.date)}부터`);
+    tile('기준일', fmtDate(last.date), `파일 ${rows.length}개 · ${fmtDate(first.date)}부터`);
 }
 
 function renderCharts() {
@@ -331,7 +327,7 @@ function renderTable() {
     const dEval = p ? r.totalEval - p.totalEval : null;
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td>${r.verified ? '' : '<span class="flag" title="자동 검증 실패">⚠</span>'}${fmtDate(r.date)}</td>
+      <td>${fmtDate(r.date)}</td>
       <td class="edit" data-k="totalPrin">${nf.format(r.totalPrin)}</td>
       <td class="edit" data-k="totalEval">${nf.format(r.totalEval)}</td>
       <td class="${cls(gain)}">${signed(gain)}</td>
