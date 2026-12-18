@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>자산 추이</title>
+<meta name="description" content="자산 운용 현황 보고서 PDF 여러 개를 읽어 총 자산 원금·평가금 추이를 그래프로 보여줍니다. 모든 처리는 기기 안에서만 이루어집니다.">
+<meta name="theme-color" content="#16213b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="자산 추이">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">ASSET TREND</p>
+    <h1>자산 추이</h1>
+    <p class="sub">보고서 PDF를 고르면 총 자산 <b>원금</b>과 <b>평가금</b>의 변화를 날짜순으로 보여줍니다.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card pick">
+    <div class="pick-buttons">
+      <label class="btn primary" id="folderBtn">
+        <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+        📁 폴더 선택
+      </label>
+      <label class="btn">
+        <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
+        📄 PDF 파일 선택
+      </label>
+    </div>
+    <p class="hint" id="pickHint">폴더 선택이 안 되는 기기(아이폰 등)에서는 <b>PDF 파일 선택</b>으로 여러 파일을 한꺼번에 고르세요. 파일은 서버로 전송되지 않고 이 기기 안에서만 분석됩니다.</p>
+    <div class="progress" id="progress" hidden>
+      <div class="bar"><span id="progressBar"></span></div>
+      <p id="progressText"></p>
+    </div>
+    <ul class="msgs" id="msgs"></ul>
+  </section>
+
+  <div id="empty" class="empty">
+    <p>아직 데이터가 없습니다.</p>
+    <p class="hint">보고서가 들어 있는 폴더나 PDF 파일을 선택하세요.</p>
+  </div>
+
+  <div id="dash" hidden>
+    <section class="tiles" id="tiles"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>총 자산 원금 · 평가금</h2>
+        <div class="chips" role="group" aria-label="기간">
+          <button data-range="all" class="on">전체</button>
+          <button data-range="365">1년</button>
+          <button data-range="182">6개월</button>
+          <button data-range="91">3개월</button>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i class="sw s1"></i>총 자산 원금</span>
+        <span><i class="sw s2"></i>총 자산 평가금</span>
+      </div>
+      <div class="chart" id="chartMain"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>수익금 (평가금 − 원금)</h2></div>
+      <div class="chart small" id="chartGain"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>보고서별 데이터</h2>
+        <div class="actions">
+          <button class="btn small" id="csvBtn">CSV 내보내기</button>
+          <button class="btn small danger" id="clearBtn">전체 삭제</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="table">
+          <thead><tr><th>기준일</th><th>총 자산 원금</th><th>총 자산 평가금</th><th>수익금</th><th>수익률</th><th>전기 대비 평가금</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">숫자를 눌러 직접 고칠 수 있습니다. ⚠ 표시는 자동 검증(안전자산+위험자산=합계)에 실패한 항목입니다.</p>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <p>🔒 개인정보 보호: PDF는 업로드되지 않으며, 분석 결과(날짜·금액)만 이 브라우저의 저장소에 보관됩니다.</p>
+  </footer>
+</main>
+
+<div class="tooltip" id="tooltip" hidden></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

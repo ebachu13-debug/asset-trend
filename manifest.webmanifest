@@ -1,0 +1,16 @@
+{
+  "name": "자산 추이",
+  "short_name": "자산 추이",
+  "description": "자산 운용 현황 보고서 PDF로 총 자산 원금·평가금 추이를 보여줍니다.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#16213b",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
