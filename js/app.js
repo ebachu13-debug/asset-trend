@@ -70,7 +70,7 @@ async function handleFiles(files, input) {
       const r = await parseWorkbook(f);
       upsert({
         date: r.date, totalPrin: r.totalPrin, totalEval: r.totalEval,
-        safe: r.safe, riskPrin: r.riskPrin, riskEval: r.riskEval,
+        safePrin: r.safePrin, safeEval: r.safeEval, riskPrin: r.riskPrin, riskEval: r.riskEval,
         verified: true,
       });
       if (r.issues.length) { warn++; addMsg(`${f.name}: ${r.issues.join(', ')}`, 'warn'); } else ok++;

@@ -1,6 +1,6 @@
 // 오프라인 사용을 위한 서비스 워커 (앱 파일만 캐시, 사용자 데이터는 캐시하지 않음)
-const CACHE = 'asset-trend-v3';
-const CORE = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/xlsx.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
+const CACHE = 'asset-trend-v4';
+const CORE = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/xlsx.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'template.xlsx'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

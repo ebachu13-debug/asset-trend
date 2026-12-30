@@ -119,12 +119,17 @@ function toNum(v) {
 function findColumns(grid) {
   for (let r = 0; r < Math.min(grid.length, 20); r++) {
     const row = Array.from(grid[r] || [], norm);
-    const safe = row.findIndex((h) => h.includes('안전자산'));
-    const riskPrin = row.findIndex((h) => h.includes('위험자산') && h.includes('원금'));
-    const riskEval = row.findIndex((h) => h.includes('위험자산') && h.includes('평가'));
-    if (safe >= 0 && riskPrin >= 0 && riskEval >= 0) {
+    const find = (kind, part) => row.findIndex((h) => h.includes(kind) && (part ? h.includes(part) : !h.includes('원금') && !h.includes('평가')));
+    // 안전자산: 원금/평가금으로 나뉜 새 형식, 또는 한 열(원금=평가금)인 이전 형식
+    let safePrin = find('안전자산', '원금');
+    let safeEval = find('안전자산', '평가');
+    const safeOne = find('안전자산', null);
+    if (safePrin < 0 && safeEval < 0 && safeOne >= 0) safePrin = safeEval = safeOne;
+    const riskPrin = find('위험자산', '원금');
+    const riskEval = find('위험자산', '평가');
+    if (safePrin >= 0 && safeEval >= 0 && riskPrin >= 0 && riskEval >= 0) {
       const name = row.findIndex((h) => h.includes('기관'));
-      return { header: r, name: name >= 0 ? name : 0, safe, riskPrin, riskEval };
+      return { header: r, name: name >= 0 ? name : 0, safePrin, safeEval, riskPrin, riskEval };
     }
   }
   return null;
@@ -140,7 +145,7 @@ function dateFromName(name) {
 
 /**
  * 자산관리 엑셀 한 개를 읽어 합계를 낸다.
- * 머리글(기관명/안전자산/위험자산(원금)/위험자산(평가금))을 찾아 그 아래 행을 모두 더하므로
+ * 머리글(기관명/안전자산(원금)/안전자산(평가금)/위험자산(원금)/위험자산(평가금))을 찾아 그 아래 행을 모두 더하므로
  * 기관 수가 늘거나 줄어도 그대로 동작한다. '합계'·'총계' 행은 중복 집계하지 않는다.
  */
 export async function parseWorkbook(file) {
@@ -148,24 +153,24 @@ export async function parseWorkbook(file) {
   if (!date) throw new Error('파일 이름에서 날짜(예: 20261218)를 찾지 못했습니다');
   const grid = await readSheet(file);
   const col = findColumns(grid);
-  if (!col) throw new Error('"안전자산", "위험자산(원금)", "위험자산(평가금)" 머리글을 찾지 못했습니다');
-  let safe = 0, riskPrin = 0, riskEval = 0, count = 0;
+  if (!col) throw new Error('"안전자산(원금)", "안전자산(평가금)", "위험자산(원금)", "위험자산(평가금)" 머리글을 찾지 못했습니다');
+  let safePrin = 0, safeEval = 0, riskPrin = 0, riskEval = 0, count = 0;
   const bad = [];
   for (let r = col.header + 1; r < grid.length; r++) {
     const row = grid[r] || [];
     const name = norm(row[col.name]);
-    const vals = [row[col.safe], row[col.riskPrin], row[col.riskEval]];
-    if (vals.every((v) => v == null || v === '') ) continue; // 빈 행
+    const vals = [row[col.safePrin], row[col.safeEval], row[col.riskPrin], row[col.riskEval]];
+    if (vals.every((v) => v == null || v === '')) continue; // 빈 행
     if (/^(합계|총계|소계|total)/i.test(name)) continue;
-    const [a, b, c] = vals.map(toNum);
-    if (a == null || b == null || c == null) { bad.push(r + 1); continue; }
-    safe += a; riskPrin += b; riskEval += c; count++;
+    const nums = vals.map(toNum);
+    if (nums.some((n) => n == null)) { bad.push(r + 1); continue; }
+    safePrin += nums[0]; safeEval += nums[1]; riskPrin += nums[2]; riskEval += nums[3]; count++;
   }
   if (!count) throw new Error('기관 데이터 행이 없습니다');
   return {
-    date, safe, riskPrin, riskEval,
-    totalPrin: safe + riskPrin,
-    totalEval: safe + riskEval,
+    date, safePrin, safeEval, riskPrin, riskEval,
+    totalPrin: safePrin + riskPrin,
+    totalEval: safeEval + riskEval,
     count,
     issues: bad.length ? [`${bad.join(', ')}행에 숫자가 아닌 값(또는 계산되지 않은 수식)이 있어 제외했습니다`] : [],
   };

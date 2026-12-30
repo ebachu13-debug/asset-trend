@@ -1,5 +1,6 @@
 *.pdf
 *.xlsx
+!template.xlsx
 *.xls
 *.csv
 .DS_Store
